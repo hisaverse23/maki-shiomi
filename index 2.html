@@ -1,0 +1,228 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>document.addEventListener('DOMContentLoaded',function(){(()=>{'use strict';
+const root=document.querySelector('#mk-yard'),get=s=>root.querySelector(s);
+const scene=get('.mk-scene'),actor=get('.mk-actor'),sprite=get('.mk-sprite'),bubble=get('.mk-bubble'),shadow=get('.mk-shadow'),status=get('output'),meter=get('[role=meter]');
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), rand=(a,b)=>a+Math.random()*(b-a);
+const bench=[73,74], flowers=[18,71], ground=84;
+let mood=62, touches=0;
+try{const saved=JSON.parse(localStorage.getItem('maki.courtyard.1'));if(saved&&Number.isFinite(saved.mood)){mood=clamp(saved.mood,0,100);touches=Number(saved.touches)||0}}catch{}
+function hearts(){meter.style.setProperty('--mood',mood+'%');meter.setAttribute('aria-valuenow',mood)}
+function remember(d,player=true){mood=clamp(mood+d,0,100);if(player)touches++;hearts();try{localStorage.setItem('maki.courtyard.1',JSON.stringify({mood,touches}))}catch{}}
+let resumeMode=null;
+let x=45,y=ground,z=0,mode='idle',age=0,duration=1,goal=65,goalY=ground,intent='idle',direction=1,eligible=false,jumps=0,vy=0,vx=0,gesture=null,clock=0,last=0;
+const names={discover:'發現漂亮的花！',walk:'散步中',run:'小跑步',turn:'轉身',idle:'發呆中',flower:'賞花',rise:'起身',bench:'坐著晃腳',nod:'打瞌睡',wake:'驚醒',sleep:'睡著了',notice:'看見你了',wave:'向你揮手',jump:'跳起來',land:'落地',pat:'被摸頭',hold:'懸空中',dizzy:'暈乎乎',fall:'落下',stare:'愣了一下',press:'看著你'};
+function state(s,t=1,msg=''){mode=s;age=0;duration=t;status.value=names[s];actor.dataset.state=s;bubble.hidden=!msg;bubble.textContent=msg}
+function patrol(request){const r=Math.random();intent=request || (r<.25?'flower':r<.5?'bench':'idle');
+root.querySelectorAll('.mk-orders button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.trip===intent)));goal=intent==='flower'?flowers[0]:intent==='bench'?bench[0]:rand(13,87);goalY=intent==='flower'?flowers[1]:intent==='bench'?bench[1]:rand(79,93);direction=goal>x?1:-1;eligible=!request&&Math.random()<.30;state('turn',.24)}
+function greet(){resumeMode=(mode==='walk'||mode==='run')?mode:null;eligible=false;jumps=2;state('notice',.45,'!')}
+function landing(){if(jumps>0){jumps--;state('jump',.6,jumps?'':'♡')}else if(resumeMode){const next=resumeMode;resumeMode=null;state(next,Infinity)}else patrol()}
+function advance(){switch(mode){
+case 'turn':state(Math.random()<.17?'run':'walk',Infinity);break;
+case 'discover':state('flower',2.5,'♡');break;
+case 'flower':state('rise',.38);break;
+case 'bench':state('nod',1.4,'Zz');break;
+case 'rise':patrol('bench');break;
+case 'nod':state('sleep',2.2,'Zz');break;
+case 'sleep':state('wake',.65,'!');break;
+case 'notice':state('wave',1.1,'Hi!');break;
+case 'wave':landing();break;
+case 'jump':z=0;state('land',.23,jumps?'':'♡');break;
+case 'land':landing();break;
+case 'idle':if(Math.random()<.16){jumps=1;landing()}else patrol();break;
+default:patrol()}}
+function pose(){const f=(a,b,rate)=>Math.floor(age*rate)%2?a:b;
+switch(mode){case 'turn':return age<.12?6:direction>0?4:2;
+case 'walk':if(Math.abs(goalY-y)>Math.abs(goal-x)&&goalY<y)return f(6,7,5);return direction>0?f(4,5,6):f(2,3,6);
+case 'run':return direction<0?f(8,9,10):f(4,5,11);
+case 'flower':return age<.28?10:11;case 'rise':return 10;
+case 'bench':return f(12,13,2);case 'nod':return f(18,12,2);case 'sleep':return 20;
+case 'wake':case 'notice':return 19;case 'wave':return f(16,17,5);
+case 'jump':return 14;case 'land':return 15;case 'pat':return 21;
+case 'dizzy':case 'hold':return f(22,23,mode==='dizzy'?11:5);
+case 'fall':return 14;default:return clock%3.6<.17?1:0}}
+function render(){const idx=pose();sprite.style.backgroundPosition=(idx%6)*20+'% '+Math.floor(idx/6)*100/3+'%';actor.style.left=x+'%';actor.style.top=(y-z)+'%';shadow.style.left=x+'%';shadow.style.top=y+'%';shadow.style.opacity=clamp(1-z/80,.2,1);actor.dataset.frame=idx}
+function tick(t){const dt=Math.min(.05,(t-last)/1000||0);last=t;clock+=dt;age+=dt;
+if(mode==='walk'||mode==='run'){const before=x,dx=goal-x,dy=goalY-y,dist=Math.hypot(dx,dy),step=dt*(mode==='run'?18:6);
+if(dist<=step){x=goal;y=goalY;if(intent==='flower'){remember(3,false);state('discover',.65,'!')}else{if(intent==='bench')remember(1,false);state(intent,rand(2,4),'…')}}
+else{x+=step*dx/dist;y+=step*dy/dist;if((eligible||clock>quietUntil)&&(before-50)*(x-50)<=0){quietUntil=clock+65;greet()}}}
+else if(mode==='fall'){vy+=130*dt;z-=vy*dt;x=clamp(x+vx*dt,10,90);vx*=Math.exp(-4*dt);if(z<=0){z=0;state('stare',1.4,'…')}}
+else if(mode==='jump')z=8*Math.sin(Math.PI*Math.min(1,age/duration));
+if(age>=duration)advance();if(age>1.65&&mode!=='sleep')bubble.hidden=true;render();requestAnimationFrame(tick)}
+function point(e){const r=scene.getBoundingClientRect();return [(e.clientX-r.left)*100/r.width,(e.clientY-r.top)*100/r.height]}
+let quietUntil=65;
+root.querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>{if(gesture||mode==='fall')return;quietUntil=clock+65;resumeMode=null;jumps=0;z=0;patrol(b.dataset.trip)}));
+actor.onpointerdown=e=>{if(gesture||e.button!==0)return;quietUntil=clock+65;resumeMode=null;jumps=0;e.preventDefault();const [px,py]=point(e);actor.setPointerCapture(e.pointerId);gesture={id:e.pointerId,px,py,last:px,time:e.timeStamp,dx:x-px,dy:y-z-py,sweeps:0,sign:0,head:py<y-z-8};state('press',Infinity);
+gesture.timer=setTimeout(()=>{if(gesture&&mode==='press'){state('hold',Infinity,'!');z=Math.max(2,z);remember(1)}},420)};
+actor.onpointermove=e=>{const g=gesture;if(!g||e.pointerId!==g.id)return;const [px,py]=point(e),diff=px-g.last,dt=Math.max(.008,(e.timeStamp-g.time)/1000);
+if(mode==='press'&&g.head&&Math.abs(px-g.px)>1.6){clearTimeout(g.timer);state('pat',Infinity,'♡');remember(4)}
+if(mode==='hold'||mode==='dizzy'){x=clamp(px+g.dx,10,90);y=ground;z=clamp(y-(py+g.dy),0,y-29);vx=clamp(diff/dt,-55,55);if(Math.abs(vx)>22&&Math.abs(diff)>1){if(g.sign&&g.sign!==Math.sign(diff))g.sweeps++;g.sign=Math.sign(diff);if(g.sweeps>=2&&mode!=='dizzy'){state('dizzy',Infinity,'@');remember(-3)}}}
+g.last=px;g.time=e.timeStamp};
+function release(e){if(!gesture||gesture.id!==e.pointerId)return;clearTimeout(gesture.timer);gesture=null;if(mode==='hold'||mode==='dizzy'||z>0){vy=0;state('fall',Infinity,'!')}else if(mode==='pat')state('pat',1,'♡');else if(e.type==='pointerup'){remember(2);jumps=0;state('wave',1,['Hi!','♡','♪'][touches%3])}else state('stare',.7,'?')}
+actor.onpointerup=actor.onpointercancel=actor.onlostpointercapture=release;actor.oncontextmenu=e=>e.preventDefault();actor.onclick=e=>{if(e.detail===0&&!gesture){remember(2);greet()}};hearts();state('idle',.8,'?');render();root.classList.add('mk-live');requestAnimationFrame(tick)
+})();
+});</script><title>蒔 ♡ 病友戀愛手冊</title><style>*{box-sizing:border-box}body{margin:0;background:#dceaf3;background-image:linear-gradient(90deg,#ffffff55 50%,transparent 50%),linear-gradient(#ffffff55 50%,transparent 50%);background-size:24px 24px;color:#526b82;font:14px/1.9 system-ui,sans-serif}main{max-width:480px;margin:24px auto;padding:14px}.window{background:#fffdfd;border:1px solid #8caac4;box-shadow:4px 5px #a9bfd5;border-radius:9px;overflow:hidden}.bar{background:linear-gradient(#f9fcff,#c5d9eb);padding:5px 12px;border-bottom:1px solid #a6bfd3;font:12px monospace;display:flex;justify-content:space-between}.hero{position:relative;padding:25px 18px 20px;text-align:center;background:radial-gradient(ellipse,#fff 20%,#e3edf7 80%)}.lace{height:15px;background:radial-gradient(circle at 8px 0,#fff 7px,transparent 7.5px) repeat-x;background-size:16px 15px}.tiny{font:10px monospace;letter-spacing:3px}.heart{font-size:72px;color:#a9c4db;line-height:1;text-shadow:2px 2px white}.name{font-family:serif;font-size:64px;line-height:1.2;color:#6889a6;letter-spacing:8px}.tag{display:inline-block;border:1px solid #abc4d9;border-radius:20px;padding:1px 12px;background:white;margin:3px}.ribbon{background:#e9cdd9;color:#805e72;padding:4px 10px;transform:rotate(-5deg);position:absolute;right:8px;top:35px;font-size:11px}.body{padding:18px}.checks{background:#f0f6fb;border:1px dashed #a4bed4;padding:12px;font-size:13px}.checks b{color:#6487a6}.checks small{display:block;margin-left:20px;color:#8293a5}.divider{text-align:center;color:#9ab5ce;letter-spacing:3px;margin:20px 0}h2{font-family:serif;font-size:22px;font-weight:normal;color:#6787a3}p{margin:12px 0}nav{display:flex;gap:5px;padding:10px;background:#e8f0f8}button{flex:1;border:1px solid #9cb7d0;border-radius:4px;background:linear-gradient(white,#dce8f4);color:#58758e;padding:9px 2px;cursor:pointer}button.active{background:#f4dce6;border-color:#cba5b9}section[hidden]{display:none}.note{font-size:12px;color:#8594a2}.foot{text-align:center;font:10px monospace;letter-spacing:2px;padding:12px} .cover{width:100%;display:block;border:5px solid white;outline:1px solid #b5cbe0;border-radius:5px}.hero{background-color:#e5eff8;background-image:linear-gradient(90deg,#fff6 50%,transparent 50%),linear-gradient(#fff6 50%,transparent 50%);background-size:22px 22px}.hero .name{font-size:48px;margin-top:-25px;position:relative;text-shadow:2px 2px white,-2px -2px white}.hero .ribbon{top:54px;z-index:2}.idcard{display:flex;gap:13px;align-items:center;background:#fff;border:1px solid #abc4d9;padding:10px;margin:20px 5px;transform:rotate(-2deg);box-shadow:3px 4px #dce8f4}.idcard img{width:38%;aspect-ratio:3/4;object-fit:cover;object-position:top;border:3px solid #e5eff8}.idcard strong{font-size:28px}.panel{border:1px solid #abc4d9;margin:20px 0;background:white}.inside{padding:12px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tile{background:#edf4fa;padding:10px;text-align:center}.pink{background:#f6edf3;color:#a1748b}.stamp{display:inline-block;border:3px double #bd8494;color:#bd8494;transform:rotate(-8deg);padding:3px 12px;float:right;font-weight:bold}.cg{width:100%;display:block;border:4px solid white;outline:1px solid #c2d4e5;border-radius:3px}.gallery{display:grid;grid-template-columns:1fr 1fr;gap:12px}.gallery figure{margin:0;text-align:center;font-size:11px}.gallery img{aspect-ratio:3/4;object-fit:cover;object-position:top}.door{background:linear-gradient(#e6eff7,#c8dcec);border:4px double #9db8cf;padding:14px 5px;text-align:center}.door b{display:block;background:white;border:1px solid #b6cbdc;font-size:24px}.door span{display:block;font-size:11px}.door i{display:block;text-align:right;font-style:normal}.save{padding:10px;border-bottom:1px dashed #b7cddd;font-size:13px}.save b{color:#6687a7}.pixel{width:48px;height:48px;image-rendering:pixelated;animation:bob 1s steps(2,end) infinite;display:block;margin:auto}@keyframes bob{50%{transform:translateY(-4px)}}details{border:1px solid #b7cddd;padding:10px;margin:10px 0;background:#f3f8fc}summary{cursor:pointer}nav{flex-wrap:wrap}nav button{min-width:65px}.tabradio{position:absolute;opacity:0;width:1px;height:1px}nav label{flex:1;min-width:65px;text-align:center;border:1px solid #9cb7d0;border-radius:4px;background:linear-gradient(white,#dce8f4);color:#58758e;padding:9px 2px;cursor:pointer;font:13px system-ui}nav label:last-child{flex-basis:100%}.window section{display:none}#mt0:checked ~ nav label[for="mt0"]{background:#f4dce6;border-color:#cba5b9}#mt0:checked ~ section:nth-of-type(1),#mt0:checked ~ .body > section:nth-of-type(1){display:block}#mt1:checked ~ nav label[for="mt1"]{background:#f4dce6;border-color:#cba5b9}#mt1:checked ~ section:nth-of-type(2),#mt1:checked ~ .body > section:nth-of-type(2){display:block}#mt2:checked ~ nav label[for="mt2"]{background:#f4dce6;border-color:#cba5b9}#mt2:checked ~ section:nth-of-type(3),#mt2:checked ~ .body > section:nth-of-type(3){display:block}#mt3:checked ~ nav label[for="mt3"]{background:#f4dce6;border-color:#cba5b9}#mt3:checked ~ section:nth-of-type(4),#mt3:checked ~ .body > section:nth-of-type(4){display:block}#mt4:checked ~ nav label[for="mt4"]{background:#f4dce6;border-color:#cba5b9}#mt4:checked ~ section:nth-of-type(5),#mt4:checked ~ .body > section:nth-of-type(5){display:block}#mk-yard{margin:18px 0 0;color:#435a68}.mk-toolbar,.mk-status{display:flex;justify-content:space-between;align-items:center;padding:6px 12px}.mk-toolbar label{padding:5px;cursor:pointer}.mk-toolbar input{vertical-align:middle}.mk-scene{position:relative;overflow:hidden;aspect-ratio:3/2;isolation:isolate;background:#607e79}.mk-bg,.mk-front{position:absolute;inset:0;background-size:100% 100%;image-rendering:pixelated;pointer-events:none}.mk-bg{background-image:url("https://i.postimg.cc/Hr554z0D/01-yard-background.png")}.mk-front{background-image:url("https://i.postimg.cc/Sn887dLb/02-yard-foreground.png")}#mk-yard:has(#mk-night:checked) .mk-scene{background:#28384e}#mk-yard:has(#mk-night:checked) :is(.mk-bg,.mk-front){filter:brightness(.54) saturate(.85) hue-rotate(15deg)}#mk-yard:has(#mk-night:checked) .mk-actor{filter:brightness(.77)}.mk-actor{position:absolute;left:45%;top:83%;width:17%;aspect-ratio:1;transform:translate(-50%,-100%);border:0;background:transparent;padding:0;margin:0;touch-action:none;user-select:none;-webkit-touch-callout:none;cursor:grab;animation:mk-walkpath 15s linear infinite}.mk-sprite{position:absolute;inset:0;image-rendering:pixelated;background-image:url("https://i.postimg.cc/fVXXjC7T/03-maki-spritesheet.png");background-size:600% 400%;animation:mk-foot .48s steps(1,end) infinite, mk-facing 15s steps(1,end) infinite}.mk-live .mk-actor,.mk-live .mk-sprite{animation:none}.mk-bubble{position:absolute;left:60%;bottom:93%;font:bold 12px monospace;color:#3f4858;background:#fffcf0;padding:2px 5px;border:1px solid #586274;box-shadow:2px 2px #34465570}.mk-shadow{position:absolute;width:8%;height:1.9%;border-radius:50%;background:#26344955;transform:translate(-50%,-60%);display:none}.mk-live .mk-shadow{display:block}.mk-petal{position:absolute;left:12%;top:33%;width:3px;height:4px;background:#c4b5dc;box-shadow:33px -25px #a0bba9;pointer-events:none;animation:mk-drift 7s linear infinite}.mk-status{font-size:12px;background:#eff4f4}.mk-status b{letter-spacing:1px;color:#985376}.mk-hint{margin:8px 12px 12px;font-size:12px}.mk-status output{font-family:monospace}.mk-actor:focus-visible{outline:2px dotted #fff}@keyframes mk-drift{0%,100%{opacity:0}15%,80%{opacity:.9}99%{transform:translate(44px,70px)}}@keyframes mk-walkpath{0%,100%{left:24%}50%{left:78%}}@keyframes mk-foot{0%{background-position-x:80%}50%{background-position-x:100%}}@keyframes mk-facing{0%{transform:scaleX(1)}50%{transform:scaleX(-1)}}.mk-hint{display:none}.mk-live .mk-hint{display:block}#mk-yard:not(.mk-live) .mk-status{display:none}
+.mk-orders,.mk-spot{display:none}.mk-live .mk-orders{display:flex;gap:8px;padding:5px 12px}.mk-orders button{font:inherit;color:#536d80;background:#fffdfd;border:1px solid #b5cbd6;border-radius:4px;min-height:40px;flex:1}.mk-orders button[aria-pressed=true]{background:#e9dbe6;color:#62495d}.mk-status>span{display:flex;align-items:center;gap:6px}.mk-status>span:before{content:'♥';color:#bc7197;font-size:17px}.mk-status b{display:inline-block;width:clamp(46px,16vw,90px);height:12px;border:2px solid #746276;box-shadow:inset 0 0 0 1px white;background:linear-gradient(to right,#d993b5 var(--mood,62%),#fff7fb 0)}.mk-live .mk-spot{display:block;position:absolute;background:transparent;border:0;min-height:30px;cursor:pointer}.mk-spot:focus-visible{outline:2px dotted ivory}.mk-flower{left:5%;top:55%;width:23%;height:17%}.mk-bench{left:64%;top:55%;width:19%;height:17%}.mk-butterfly{position:absolute;top:61%;left:17%;width:2px;height:4px;background:#554751;box-shadow:-2px -2px #d9b8e9,-4px -3px #bd99ce,2px -2px #f3e3ef,4px -3px #c89eda;pointer-events:none;animation:mk-fly 8s ease-in-out infinite,mk-wing .22s steps(2,end) infinite alternate}@keyframes mk-fly{25%{translate:18px -12px}58%{translate:39px -4px}81%{translate:10px -18px}}@keyframes mk-wing{to{scale:.45 1}}#mk-yard:has(#mk-night:checked) .mk-butterfly{opacity:0}.mk-bubble:after{content:'';position:absolute;bottom:-4px;left:5px;width:4px;height:4px;background:#fffcf0;border-right:1px solid #586274;border-bottom:1px solid #586274}
+
+.mk-choice{position:absolute;opacity:0;width:1px;height:1px}.mk-live .mk-choice,.mk-live .mk-css,#mk-yard:not(.mk-live) button.mk-actor{display:none}.mk-target{position:absolute;top:54%;height:20%;cursor:pointer}.mk-cflower{left:3%;width:25%}.mk-cbench{left:63%;width:22%}.mk-doll{position:absolute;left:45%;top:83%;width:21%;aspect-ratio:1;transform:translate(-50%,-100%);transition:left .8s ease,top .8s ease}.mk-doll label{position:absolute;inset:0;cursor:pointer;touch-action:manipulation}.mk-doll label[for=mk-again],.mk-doll b{display:none}.mk-doll b{position:absolute;left:70%;bottom:88%;font:bold 13px monospace;padding:3px;background:ivory;border:1px solid #656075;pointer-events:none}.mk-choices{display:flex;gap:8px;margin:9px 12px}.mk-choices label{flex:1;text-align:center;cursor:pointer;padding:7px 0;border:1px solid #b5cbd6;border-radius:4px}.mk-mode{margin:6px 12px 12px;font-size:12px}
+#mk-idle:checked~.mk-scene .mk-doll{animation:mk-walkpath 12s linear infinite}
+#mk-flower:checked~.mk-scene .mk-doll{left:17%;top:75%}
+#mk-bench:checked~.mk-scene .mk-doll{left:73%;top:74%}
+#mk-wave:checked~.mk-scene .mk-doll label[for=mk-wave]{display:none}
+#mk-wave:checked~.mk-scene .mk-doll label[for=mk-again]{display:block}
+#mk-idle:checked~.mk-choices label[for=mk-idle]{background:#ecdce7}#mk-bench:checked~.mk-choices label[for=mk-bench]{background:#ecdce7}#mk-flower:checked~.mk-choices label[for=mk-flower]{background:#ecdce7}#mk-flower:checked~.mk-scene .mk-doll .mk-sprite{animation:mk-do-flower 2s steps(1,end) forwards}@keyframes mk-do-flower{0.0%{background-position:40% 0.00000%}12.5%{background-position:60% 0.00000%}25.0%{background-position:40% 0.00000%}37.5%{background-position:60% 0.00000%}50.0%{background-position:80% 33.33333%}62.5%{background-position:100% 33.33333%}75.0%{background-position:100% 33.33333%}87.5%{background-position:100% 33.33333%}100%{background-position:100% 33.33333%}}#mk-bench:checked~.mk-scene .mk-doll .mk-sprite{animation:mk-do-bench 2s steps(1,end) forwards, mk-seated 1s 2s steps(1,end) infinite}@keyframes mk-do-bench{0.0%{background-position:80% 0.00000%}12.5%{background-position:100% 0.00000%}25.0%{background-position:80% 0.00000%}37.5%{background-position:100% 0.00000%}50.0%{background-position:0% 66.66667%}62.5%{background-position:20% 66.66667%}75.0%{background-position:0% 66.66667%}87.5%{background-position:20% 66.66667%}100%{background-position:20% 66.66667%}}#mk-wave:checked~.mk-scene .mk-doll .mk-sprite{animation:mk-do-wave 0.85s steps(1,end) forwards}@keyframes mk-do-wave{0.0%{background-position:80% 66.66667%}25.0%{background-position:100% 66.66667%}50.0%{background-position:80% 66.66667%}75.0%{background-position:100% 66.66667%}100%{background-position:100% 66.66667%}}#mk-wave:checked~.mk-scene .mk-doll b{display:block;animation:mk-hi-wave 1.4s forwards}@keyframes mk-hi-wave{0%,80%{opacity:1}100%{opacity:0}}#mk-again:checked~.mk-scene .mk-doll .mk-sprite{animation:mk-do-again 0.85s steps(1,end) forwards}@keyframes mk-do-again{0.0%{background-position:100% 66.66667%}25.0%{background-position:80% 66.66667%}50.0%{background-position:100% 66.66667%}75.0%{background-position:80% 66.66667%}100%{background-position:80% 66.66667%}}#mk-again:checked~.mk-scene .mk-doll b{display:block;animation:mk-hi-again 1.4s forwards}@keyframes mk-hi-again{0%,80%{opacity:1}100%{opacity:0}}@keyframes mk-seated{0%{background-position:0% 66.66667%}50%{background-position:20% 66.66667%}}@font-face{font-family:mkbold;src:url(data:font/woff;base64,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) format("woff");unicode-range:U+8494}.hero .name{font-family:mkbold,serif}
+.photo-wrap{position:relative;margin:10px 0 0}.hero .photo-wrap .ribbon{left:-5px;top:8px;right:auto}.condition{position:absolute;bottom:8px;right:-3px;display:grid;justify-items:end;gap:3px;transform:rotate(-3deg)}.condition span{padding:3px 9px;background:#d9ecec;color:#435d68;font:11px/1.4 system-ui;box-shadow:1px 2px #63879933}.condition span+span{background:#e8deef;color:#674f6f}.hero .name{margin:6px 0 0;letter-spacing:0;font-size:61px}.idcard{border:4px double #a5c2d6;background:linear-gradient(110deg,#e3f2fa,#f7fbff);border-radius:18px;padding:10px;gap:14px;transform:rotate(-1deg);line-height:1.3}.idcard img{border-radius:12px;border:3px solid white;width:32%}.id-copy{flex:1}.id-copy>small{letter-spacing:.1em}.id-name{display:flex;align-items:center;gap:12px;margin:2px 0 4px}.id-name b{font-size:11px;background:white;padding:3px 9px;border-radius:15px}.id-copy dl{display:grid;grid-template-columns:auto 1fr;gap:2px 9px;font-size:12px;margin:4px 0}.id-copy dd{margin:0;font-weight:600}.id-copy .tiny{font-size:8px;letter-spacing:.16em}.checks,.mk-manual,.vitals{background-color:#f8fbfd;background-image:repeating-linear-gradient(transparent 0 24px,#c9dce552 24px 25px)}.vitals{margin:8px 18px;padding:12px 14px;border:1px solid #bad0dd;border-radius:7px;box-shadow:2px 3px #dbe6ed;position:relative}.v-head,.v-line{display:flex;align-items:center;gap:10px}.v-head{justify-content:space-between;border-bottom:1px dashed #bdcfd9;padding-bottom:4px}.v-head small{font:10px monospace}.v-line{margin-top:10px;font-size:12px}.hp-track{flex:1;height:13px;border:2px solid #79637b;background:white;padding:1px}.hp-track i{display:block;height:100%;background:repeating-linear-gradient(90deg,#d998b4 0 12px,#f5d8e6 12px 14px)}.vitals p,.v-sign{margin:6px 0 0;font-size:12px}.v-sign{color:#805f77}.gallery figure{padding:5px 5px 0;background:#fffcfa;box-shadow:1px 2px #d9dfe6}.gallery figcaption{padding:5px}.iris{position:absolute;pointer-events:none;left:15.5%;top:69%;width:9%;height:auto;image-rendering:pixelated}.mk-cflower,.mk-spot.mk-flower{height:23%}#mk-flower:checked~.mk-scene .mk-doll{left:18%;top:71%}
+#mk-yard .mk-choices label,#mk-yard .mk-orders button{border-radius:999px;border:1px solid #abc3d1;background:linear-gradient(#fff,#e9f3f8);box-shadow:inset 0 0 0 2px #fff9,0 2px #c3d3de;font:600 13px/1.3 system-ui;padding:11px 5px}
+#mk-yard .mk-orders button[aria-pressed=true],#mk-idle:checked~.mk-choices label[for=mk-idle],#mk-flower:checked~.mk-choices label[for=mk-flower],#mk-bench:checked~.mk-choices label[for=mk-bench]{background:linear-gradient(#faf1f5,#ead8e4)!important}
+#mk-idle:checked~.mk-scene .mk-doll .mk-sprite{animation:mk-foot .48s steps(1,end) infinite,mk-facing 12s steps(1,end) infinite}
+</style><main><div class="window"><div class="bar"><span>♡ MAKI.exe</span><span>_ □ ×</span></div><div class="hero"><span class="tiny">SHIOMI HOSPITAL / ROOM 202</span><div class="photo-wrap"><div class="ribbon">♡ 病友募集中</div><img class="cover" src="https://i.postimg.cc/kVmSjSwd/04-cover.jpg" alt="蒔拿著愛心信封的遊戲封面"><div class="condition"><span>能陪散步者佳</span><span>不追問死人為何會餓者優先</span></div></div><div class="name">蒔</div><div class="tiny">M A K I</div><span class="tag">病友</span><span class="tag">185 cm</span><span class="tag">01.23</span></div><div class="lace"></div><input class="tabradio" type="radio" name="maki-tab" id="mt0" checked><input class="tabradio" type="radio" name="maki-tab" id="mt1"><input class="tabradio" type="radio" name="maki-tab" id="mt2"><input class="tabradio" type="radio" name="maki-tab" id="mt3"><input class="tabradio" type="radio" name="maki-tab" id="mt4"><nav><label for="mt0">♡ 人物</label><label for="mt1">✉ 故事</label><label for="mt2">＋ 遊玩指南</label><label for="mt3">碎片</label><label for="mt4">˚₊‧꒰ა SAVE ໒꒱ ‧₊˚</label></nav><div class="body"><section><div class="checks"><b>✓ 治癒系下葬領航員</b><small>（講浪漫點，算殉情邀約💌）</small><b>✓ 硬核科塔爾症候群</b><small>（極品案例，醫生看了直搖頭🩺）</small><b>✓ 身份是自己給的</b><small>（每天起床第一件事：確認自己今天依然死得很好🪦）</small></div><div class="divider">⏔⏔ ꒰ ᧔ෆ᧓ ꒱ ⏔⏔</div><div class="idcard"><img class="" src="https://i.postimg.cc/Wdrr68mT/11-spring.jpg" alt="蒔"><div class="id-copy"><small>汐見精神病院</small><div class="id-name"><strong>蒔</strong><b>202 室</b></div><dl><dt>身高</dt><dd>185 cm</dd><dt>生日</dt><dd>01.23</dd></dl><span class="tiny">PATIENT ID ♡</span></div></div><div class="panel"><div class="bar">♡ DAILY STATUS.exe <span>─ □ ×</span></div><div class="inside"><h2>今日生存判定</h2><div class="pair"><div class="tile">院方判定<br><b>存活</b><svg viewBox="0 0 100 25"><path d="M0 14H25L30 8L36 19L43 2L50 23L56 14H100" fill="none" stroke="#83a8c5" stroke-width="1.5"/></svg></div><div class="tile pink">本人申報<br><b>已死亡</b><svg viewBox="0 0 100 25"><path d="M0 14H100" stroke="#c39db4"/></svg></div></div><p><span class="stamp">駁回<br><small>主治醫師</small></span>患者今日仍有生命跡象。<br>請按時進食。</p></div></div><img class="cg" src="https://i.postimg.cc/YvggfRNC/06-medical-record.jpg" alt="蒔"></section><section><h2>事情是這樣的——</h2><img class="cg" src="https://i.postimg.cc/RWffQd72/07-story.jpg" alt="蒔"><p>「科塔爾症候群」又稱行屍症候群，患者強烈堅信自己早已死透、心臟已停跳，只是個尚未從人間消失的軀殼罷了。</p><p>明明這傢伙會笑會鬧會挑食（他認為死人無須進食），還會躺在庭院大曬太陽，卻非要稱自己是一具靠著慣性四處晃盪的「屍體」。</p><p>這樣的蒔，目前正住在汐見精神病院的202室。</p><div class="pair"><div class="door"><b>202</b><span>蒔</span><i>●</i><span>認為自己已死之人</span></div><div class="door"><b>203</b><span>你</span><i>●</i><span>尋死之人</span></div></div><p>住在他的隔壁——203室的病友，則是有多次輕生前科、動不動就被嚴格監視與約談的你。</p><p>每天睜開眼，除了劇烈的生之厭惡，只有麻木與疲乏。你早已不向任何人解釋自己，也對任何事物不再抱有熱情與希望。</p><p>直到遇見這個令人火大的男人——<br>你無法苟同他的死亡觀，覺得他認為「死後世界很美好」根本是無稽之談。<br>你所追求的是一片漆黑，再也感受不到萬物的死寂，而不是他口中這種愚蠢的童話故事。</p><p>所以……當「尋死之人」遇上「認為自己已死之人」，究竟會擦出什麼樣的火花呢？</p></section><section><p>╰┈➤ 男女PC皆可玩</p><p>╰┈➤ 無預設PC尋死原因/背景，請自由發揮即可</p><p>╰┈➤ 遊玩前建議閱讀「我想帶你去一個好地方」<br><span style="white-space:nowrap">(˶˃ ᵕ ˂˶) .ᐟ.ᐟ</span></p><details><summary>＋ 科塔爾症候群手冊</summary><div class="mk-manual" style="white-space:pre-line">𓏵‧₊˚ ┊科塔爾症候群手冊
+
+人類的大腦是個非常精密、但偶爾會出現毀滅性幽默感的昂貴器官。
+一般來說，只要你的心臟還在扣扣作響、肺部還在像風箱一樣抽氣，大腦的情緒與認知中樞就會按時為你推播一條名為「恭喜你，今天也還活著」的系統通知。
+然而，在某些極其罕見的神經故障現場——
+比如某個不幸的傢伙在大腦某處遭到了重擊或短路——這個系統通知APP就會被徹底卸載。
+
+歡迎來到醫學界最具有荒誕色彩的領域：
+科塔爾症候群 Cotard's syndrome（又稱行屍症候群）
+得了這種病的人，內心擁有一個完全無法被常理動搖的核級認知——「我早就死透了。」
+請注意，這不是文學上的誇張描述，也不是精神不濟時的句尾抱怨。患者是真誠且理直氣壯地認定自己的內臟早已腐爛成一灘臭水、血管裡全是乾涸的沙子，而自己不過是一具靠著某種未知物理慣性在陽光下到處晃盪的「會說話的肉塊」。
+
+如果你試圖拿任何現代科學證據去跟一位科塔爾症候群患者理論，你將會體驗到什麼叫作「用活人的邏輯打在死者的棉花牆上」：
+
+護理師：「蒔先生，你剛才不小心撞到膝蓋還叫了一聲，死人是不會感到痛的吧？」
+蒔（揉著膝蓋，笑得無辜又輕快）：「那不是痛覺喔，那只是老舊的木偶被撞到時，關節處乾枯的木頭發出的吱呀呻吟聲而已～」
+
+醫師：「可是你剛才測出來的體溫有 36.5 度，暖烘烘的，這總不能說是冰涼的屍體吧？」
+蒔（拍了拍身上披著的毯子，眼神清澈）：「熱力學基礎原理呀！你把一顆石頭放在太陽底下曬半小時，它也會變得很燙手呢，但你總不會覺得那顆石頭活了吧？」
+
+看到了嗎？這就是科塔爾症候群最令人肅然起敬的技術——無懈可擊的「認知閉環」。
+任何你試圖證明他「還活著」的生理證據，都會被他那套極具哲學荒謬感的死者邏輯瞬間解構。你用活人的規則去質問他，他只會用看著「不懂事的小孩」那般慈愛的眼神包容你的無知。
+
+住在汐見精神病院202室的蒔，無疑是這座展覽館裡的特級展品。他會笑、會鬧、會蹲在走廊上觀察螞蟻，甚至會因為嘟囔著抱怨生活品質。
+
+他沒有失去任何人性，甚至比大多數厭世的活人還要活潑。他只是平靜地把「活著」當成了一場很久以前就已經下檔的電影，而他自己，則是這座影城裡唯一那具會走動、會說話，還會發自內心熱情邀請你一起打包下葬的幽靈標本罷了。</div></details></section><section><h2>碎片收集</h2><div class="gallery"><figure><img class="cg" src="https://i.postimg.cc/v499Lh7G/08-doodle.jpg" alt="蒔"><figcaption>01 塗鴉日</figcaption></figure><figure><img class="cg" src="https://i.postimg.cc/3yTGLG95/09-maki-flowers.jpg" alt="蒔"><figcaption>02 蒔與花</figcaption></figure><figure><img class="cg" src="https://i.postimg.cc/K1LLrf7c/10-palm-collection.jpg" alt="蒔"><figcaption>03 掌心收藏</figcaption></figure><figure><img class="cg" src="https://i.postimg.cc/Wdrr68mT/11-spring.jpg" alt="蒔"><figcaption>04 春日風</figcaption></figure></div></section><section><h2>˚₊‧꒰ა SAVE ໒꒱ ‧₊˚</h2><div class="save"><b>SAVE 01 / 0–17 歲</b><br>成長時期</div><div class="save"><b>SAVE 02 / 18–21 歲</b><br>大學時期</div><div class="save"><b>SAVE 03 / 22 歲</b><br>畢業與意外</div><div class="save"><b>SAVE 04 / 現在</b><br>汐見精神病院 202 室</div></section></div><div class="vitals"><div class="v-head"><strong>♡ 病房觀察手記</strong><small>ROOM 202</small></div><div class="v-line"><b>生命值</b><span class="hp-track"><i></i></span><strong>存活</strong></div><p>本人意見　「這條是誰的？」</p><div class="v-sign">主治醫師批註　病人方才親自提出異議。</div></div><div class="foot">HISAK☆ · MAKI.exe</div></div><div id="mk-yard" class="window" aria-label="汐見精神病院庭院">
+<div class="bar"><b>庭院.exe</b><span>SHIOMI / 202</span></div>
+<div class="mk-toolbar"><strong>住院部中庭</strong><label><input id="mk-night" type="checkbox"> 夜間</label></div>
+<input class="mk-choice" type="radio" name="mk-action" id="mk-idle" aria-label="散步" checked><input class="mk-choice" type="radio" name="mk-action" id="mk-flower" aria-label="賞花" ><input class="mk-choice" type="radio" name="mk-action" id="mk-bench" aria-label="休息" ><input class="mk-choice" type="radio" name="mk-action" id="mk-wave" aria-label="打招呼" ><input class="mk-choice" type="radio" name="mk-action" id="mk-again" aria-label="再揮手" ><div class="mk-scene"><div class="mk-bg"></div><button class="mk-spot mk-flower" data-trip="flower" aria-label="到鳶尾花叢"></button><button class="mk-spot mk-bench" data-trip="bench" aria-label="到長椅"></button><label class="mk-css mk-target mk-cflower" for="mk-flower" aria-label="賞花"></label><label class="mk-css mk-target mk-cbench" for="mk-bench" aria-label="坐長椅"></label><i class="mk-shadow"></i><button type="button" class="mk-actor" aria-label="蒔，打招呼"><i class="mk-sprite"></i><span class="mk-bubble" hidden></span></button><div class="mk-css mk-doll"><i class="mk-sprite"></i><label for="mk-wave" aria-label="點蒔揮手"></label><label for="mk-again" aria-label="再揮手"></label><b>Hi!</b></div><div class="mk-front"></div><img class="iris" alt="" src="https://i.postimg.cc/Z9SNfNjk/12-iris.png"><i class="mk-butterfly" aria-hidden="true"></i><i class="mk-petal"></i></div>
+<div class="mk-css mk-choices"><label for="mk-idle">散步</label><label for="mk-flower">賞花</label><label for="mk-bench">休息</label></div><p class="mk-css mk-mode">點蒔揮手，點花叢賞花，點長椅坐下。</p><div class="mk-status"><span>今日心情 <b role="meter" aria-label="心情" aria-valuemin="0" aria-valuemax="100"></b></span><output>散步中</output></div><div class="mk-orders"><button data-trip="idle">散步</button><button data-trip="flower">賞花</button><button data-trip="bench">休息</button></div><p class="mk-hint">完整模式 · 點一下蒔打招呼，輕滑頭髮摸摸他。長按後可拎起、輕晃，再放手。</p></div>
+</main><template id="font-license">Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: noto-cjk
+Upstream-Contact: https://github.com/notofonts/noto-cjk/issues
+Source: https://github.com/notofonts/noto-cjk
+
+Files: *
+Copyright: 2010-2012, Google Corporation
+ © 2017-2024 Adobe (http://www.adobe.com/)
+ © 2014-2021 Adobe (http://www.adobe.com/)
+License: SIL-1.1
+
+Files: debian/*
+Copyright: 2013, Vasudev Kamath &lt;kamathvasudev@gmail.com&gt;
+           2013-2015, Jonas Smedegaard &lt;dr@jones.dk&gt;
+           2015-2022, ChangZhuo Chen (陳昌倬) &lt;czchen@debian.org&gt;
+License: GPL-3+
+
+License: SIL-1.1
+ -----------------------------------------------------------
+ SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+ -----------------------------------------------------------
+ .
+ PREAMBLE
+ .
+ The goals of the Open Font License (OFL) are to stimulate worldwide
+ development of collaborative font projects, to support the font
+ creation efforts of academic and linguistic communities, and to provide
+ a free and open framework in which fonts may be shared and improved in
+ partnership with others.
+ .
+ The OFL allows the licensed fonts to be used, studied, modified and
+ redistributed freely as long as they are not sold by themselves. The
+ fonts, including any derivative works, can be bundled, embedded,
+ redistributed and/or sold with any software provided that any reserved
+ names are not used by derivative works. The fonts and derivatives,
+ however, cannot be released under any other type of license. The
+ requirement for fonts to remain under this license does not apply to
+ any document created using the fonts or their derivatives.
+ .
+ DEFINITIONS
+ .
+ &quot;Font Software&quot; refers to the set of files released by the Copyright
+ Holder(s) under this license and clearly marked as such. This may
+ include source files, build scripts and documentation.
+ .
+ &quot;Reserved Font Name&quot; refers to any names specified as such after the
+ copyright statement(s).
+ .
+ &quot;Original Version&quot; refers to the collection of Font Software components
+ as distributed by the Copyright Holder(s).
+ .
+ &quot;Modified Version&quot; refers to any derivative made by adding to,
+ deleting, or substituting -- in part or in whole -- any of the
+ components of the Original Version, by changing formats or by porting
+ the Font Software to a new environment.
+ .
+ &quot;Author&quot; refers to any designer, engineer, programmer, technical writer
+ or other person who contributed to the Font Software.
+ .
+ PERMISSION &amp; CONDITIONS
+ .
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of the Font Software, to use, study, copy, merge, embed, modify,
+ redistribute, and sell modified and unmodified copies of the Font
+ Software, subject to the following conditions:
+ .
+ 1) Neither the Font Software nor any of its individual components, in
+ Original or Modified Versions, may be sold by itself.
+ .
+ 2) Original or Modified Versions of the Font Software may be bundled,
+ redistributed and/or sold with any software, provided that each copy
+ contains the above copyright notice and this license. These can be
+ included either as stand-alone text files, human-readable headers or
+ in the appropriate machine-readable metadata fields within text or
+ binary files as long as those fields can be easily viewed by the user.
+ .
+ 3) No Modified Version of the Font Software may use the Reserved Font
+ Name(s) unless explicit written permission is granted by the
+ corresponding Copyright Holder. This restriction only applies to the
+ primary font name as presented to the users.
+ .
+ 4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+ Software shall not be used to promote, endorse or advertise any
+ Modified Version, except to acknowledge the contribution(s) of the
+ Copyright Holder(s) and the Author(s) or with their explicit written
+ permission.
+ .
+ 5) The Font Software, modified or unmodified, in part or in whole, must
+ be distributed entirely under this license, and must not be distributed
+ under any other license. The requirement for fonts to remain under this
+ license does not apply to any document created using the Font Software.
+ .
+ TERMINATION
+ .
+ This license becomes null and void if any of the above conditions are
+ not met.
+ .
+ DISCLAIMER
+ .
+ THE FONT SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND,
+ EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+ OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+ COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+ OTHER DEALINGS IN THE FONT SOFTWARE.
+
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+ .
+ On Debian systems, the complete text of the GNU General
+ Public License version 3 can be found in &quot;/usr/share/common-licenses/GPL-3&quot;.
+</template></html>
